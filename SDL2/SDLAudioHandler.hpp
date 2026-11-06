@@ -50,6 +50,7 @@ public:
 
 	virtual void update(const int64_t &clocks) override final;
 	virtual void endFrame() override final;
+	virtual void reset() override final;
 
 	virtual void play() override final;
 
@@ -62,10 +63,14 @@ protected:
 	virtual void internalAudioRegisterHandler(const uint16_t &address, const uint8_t &value) override final;
 
 private:
-	static const constexpr int64_t SOUND_CLOCKS = 20000;
-	static const constexpr size_t SAMPLE_RATE = 41000;
-	static const constexpr size_t BUFFER_SIZE = (SAMPLE_RATE / 60) * 4;
-	static const constexpr int OUT_BUF_SIZE = BUFFER_SIZE / sizeof(blip_sample_t);
+	// Gb_Apu and Stereo_Buffer timestamps are Game Boy CPU clocks, never
+	// machine cycles or host timing ticks.
+	static constexpr gb_time_t kCpuClockHz = 4'194'304;
+	static constexpr gb_time_t kApuFrameClocks = 70'224;
+	static constexpr size_t kSampleRate = 44'100;
+	static constexpr size_t kChannels = 2;
+	static constexpr size_t kFramesPerDrain = kSampleRate / 60;
+	static constexpr size_t kInterleavedSamplesPerDrain = kChannels * kFramesPerDrain;
 
 	gb_time_t frameClocks = 0;
 
@@ -73,10 +78,13 @@ private:
 	Stereo_Buffer stereoBuffer;
 	Sound_Queue queue;
 
-	std::array<blip_sample_t, BUFFER_SIZE> buffer;
+	// Stereo_Buffer reads and this array are both expressed in interleaved
+	// samples (left, right), not bytes or stereo frames.
+	std::array<blip_sample_t, kInterleavedSamplesPerDrain> buffer;
 
 	bool error_ = false;
 
+	void endApuFrame(gb_time_t clocks);
 	void audioDebug();
 };
 

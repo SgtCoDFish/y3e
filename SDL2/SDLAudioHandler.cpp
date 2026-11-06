@@ -25,6 +25,7 @@
  * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
+#include <algorithm>
 #include <iostream>
 
 #include "Emulator.hpp"
@@ -42,55 +43,66 @@ SDLAudioHandler::SDLAudioHandler(Emulator * emulator_) :
 //	apu.volume(0.5);
 
 	apu.output(stereoBuffer.center(), stereoBuffer.left(), stereoBuffer.right());
-	stereoBuffer.clock_rate(4194304);
+	stereoBuffer.clock_rate(kCpuClockHz);
 
-	if (stereoBuffer.set_sample_rate(SDLAudioHandler::SAMPLE_RATE) != nullptr) {
+	if (stereoBuffer.set_sample_rate(kSampleRate) != nullptr) {
 		std::cout << "Couldn't set sample rate.\n";
 		error_ = true;
 		return;
 	}
 
-	if (queue.start(SDLAudioHandler::SAMPLE_RATE, 1) != nullptr) {
-		std::cout << "Couldn't start audio queue\n";
+	const char* queueError = queue.start(kSampleRate, kChannels);
+	if (queueError != nullptr) {
+		std::cout << "Couldn't start audio queue: " << queueError << "\n";
 		error_ = true;
 		return;
 	}
 }
 
 void SDLAudioHandler::update(const int64_t &clocks) {
-	frameClocks += (clocks) / 4;
-
-	while (frameClocks >= SOUND_CLOCKS) {
-		frameClocks -= SOUND_CLOCKS;
-		endFrame();
+	// Emulator instruction clocks are CPU clocks. Gb_Apu register timestamps
+	// and end_frame() lengths must use precisely this same unit.
+	frameClocks += static_cast<gb_time_t>(clocks);
+	while (frameClocks >= kApuFrameClocks) {
+		endApuFrame(kApuFrameClocks);
+		frameClocks -= kApuFrameClocks;
 	}
-//	std::cout << "fc: " << std::dec << frameClocks << std::hex << std::endl;
 }
 
 void SDLAudioHandler::endFrame() {
-#if defined(_WIN32) || defined(Y3E_RPI)
-	const int ticksToTime = 2;
-#else
-	const int ticksToTime = 4;
-#endif
+	// This is only for an explicit lifecycle/frame flush. Normal operation
+	// always ends fixed 70,224-clock APU frames in update().
+	if (frameClocks != 0) {
+		endApuFrame(frameClocks);
+		frameClocks = 0;
+	}
+}
 
-	const bool isStereo = apu.end_frame(SOUND_CLOCKS * ticksToTime);
-	stereoBuffer.end_frame(SOUND_CLOCKS * ticksToTime, isStereo);
+void SDLAudioHandler::reset() {
+	apu.reset();
+	stereoBuffer.clear();
+	frameClocks = 0;
+	queue.clear();
+}
 
+void SDLAudioHandler::endApuFrame(gb_time_t clocks) {
+	const bool isStereo = apu.end_frame(clocks);
+	stereoBuffer.end_frame(clocks, isStereo);
 	play();
-//	if (stereoBuffer.samples_avail() >= OUT_BUF_SIZE) {
-//		hasAudio_ = true;
-//	}
 }
 
 void SDLAudioHandler::play() {
-//	std::lock_guard<std::mutex> guard(getAudioMutex());
-
-	while (stereoBuffer.samples_avail() >= OUT_BUF_SIZE) {
-		const auto samplesRead = stereoBuffer.read_samples(buffer.data(), OUT_BUF_SIZE);
-		queue.write(buffer.data(), samplesRead);
+	// read_samples() and samples_avail() are interleaved sample quantities.
+	// Drain a final partial chunk too, so it does not wait for another frame.
+	while (stereoBuffer.samples_avail() > 0) {
+		const long available = stereoBuffer.samples_avail();
+		const long requested = std::min<long>(available, buffer.size());
+		const long samplesRead = stereoBuffer.read_samples(buffer.data(), requested);
+		if (samplesRead <= 0) {
+			break;
+		}
+		queue.write(buffer.data(), static_cast<int>(samplesRead));
 	}
-
 	hasAudio_ = false;
 }
 
@@ -111,7 +123,8 @@ void SDLAudioHandler::audioDebug() {
 		std::cout << "\tCurrent audio driver: " << driverName << "\n";
 	}
 
-	std::cout << "\tAudio buffer size: " << BUFFER_SIZE << std::endl;
+	std::cout << "\tAudio drain size: " << kInterleavedSamplesPerDrain
+	          << " interleaved samples" << std::endl;
 }
 
 void SDLAudioHandler::internalAudioRegisterHandler(const uint16_t &address, const uint8_t &value) {

@@ -7,7 +7,9 @@
 
 #include <SDL2/SDL.h>
 
-// Simple SDL sound wrapper that has a synchronous interface
+// A bounded interleaved S16 queue. The SDL callback and producer are
+// synchronized with SDL_LockAudio(), so the callback never sees a partially
+// written sample buffer.
 class Sound_Queue {
 public:
 	Sound_Queue();
@@ -17,40 +19,34 @@ public:
 	// Returns NULL on success, otherwise error string.
 	const char* start(long sample_rate, int chan_count = 1);
 
-	// Number of samples in buffer waiting to be played
+	// Number of interleaved samples waiting to be played.
 	int sample_count() const;
 
-	// Write samples to buffer and block until enough space is available
+	// Write interleaved samples. If the bounded queue is full, discard the
+	// oldest samples rather than blocking emulation indefinitely.
 	typedef short sample_t;
 	void write(const sample_t*, int count);
 
-	// Pointer to samples currently playing (for showing waveform display)
-	sample_t const* currently_playing() const {
-		return currently_playing_;
-	}
+	// Remove queued samples (used when changing ROMs or resetting audio).
+	void clear();
 
-	// Stop audio output
+	sample_t const* currently_playing() const { return currently_playing_; }
+
+	// Stop audio output.
 	void stop();
 
 private:
-	enum {
-		buf_size = 4096
-	};
-	enum {
-		buf_count = 3
-	};
-	sample_t* volatile bufs;
-	SDL_sem* volatile free_sem;
-	sample_t* volatile currently_playing_;
-	int volatile read_buf;
-	int write_buf;
-	int write_pos;
+	enum { buf_size = 4096, buf_count = 4, callback_frames = 1024 };
+	sample_t* bufs;
+	sample_t* currently_playing_;
+	int capacity_;
+	int read_pos_;
+	int write_pos_;
+	int queued_;
 	bool sound_open;
 
-	sample_t* buf(int index);
 	void fill_buffer(Uint8*, int);
 	static void fill_buffer_(void*, Uint8*, int);
 };
 
 #endif
-

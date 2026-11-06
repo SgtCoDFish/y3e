@@ -163,6 +163,9 @@ public:
 	 */
 	virtual void endFrame();
 
+	/** Reset emulated and host audio state when a ROM is loaded. */
+	virtual void reset();
+
 	/**
 	 * Allows the audio subsystem to cache its own data for audio register input. May or may not
 	 * be overriden, depending on whether or not the backend cares about managing its own data.
@@ -253,6 +256,11 @@ protected:
 	double volume_ = 1.0;
 
 	bool soundOn_ = false;
+	// Decoded NR50/NR51 state retained for non-SDL backends. SDL delegates
+	// routing and volume to Gb_Apu.
+	uint8_t leftMasterVolume_ = 0u;
+	uint8_t rightMasterVolume_ = 0u;
+	uint8_t channelRouting_ = 0u;
 
 	bool hasAudio_ = false;
 	std::mutex audioMutex_;

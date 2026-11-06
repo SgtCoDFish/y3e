@@ -45,6 +45,10 @@ void AudioHandler::endFrame() {
 	// do nothing, should be overriden as needed
 }
 
+void AudioHandler::reset() {
+	// No host audio state in the base/no-op handler.
+}
+
 bool AudioHandler::handleAudioRegisterRead(const uint16_t &address, uint8_t &value) {
 	return false;
 }
@@ -186,7 +190,8 @@ void AudioHandler::handleNR12Write(const uint8_t &value) {
 	const uint8_t initialEnvelopeVolume = ((value & 0xF0) >> 4); // bits 4-7
 
 	channel1.envelopeSweepNumber = envelopeSweepNumber;
-	channel1.envelopeFunction = (envelopeDirection == 0u ? 1 : -1);
+	// NR12 bit 3: 1 increases the envelope, 0 decreases it.
+	channel1.envelopeFunction = (envelopeDirection != 0u ? 1 : -1);
 	channel1.envelopeInitialVolume = initialEnvelopeVolume;
 }
 
@@ -254,7 +259,8 @@ void AudioHandler::handleNR22Write(const uint8_t &value) {
 	const uint8_t initialEnvelopeVolume = ((value & 0xF0) >> 4); // bits 4-7
 
 	channel2.envelopeSweepNumber = envelopeSweepNumber;
-	channel2.envelopeFunction = (envelopeDirection == 0u ? 1 : -1);
+	// NR22 bit 3: 1 increases the envelope, 0 decreases it.
+	channel2.envelopeFunction = (envelopeDirection != 0u ? 1 : -1);
 	channel2.envelopeInitialVolume = initialEnvelopeVolume;
 }
 
@@ -281,7 +287,7 @@ void AudioHandler::handleNR24Write(const uint8_t &value) {
 void AudioHandler::handleNR30Write(const uint8_t &value) {
 	const uint8_t onOffToggle = value & 0x80; // bit 7
 
-	channel3.on = (onOffToggle != 1);
+	channel3.on = (onOffToggle != 0);
 }
 
 void AudioHandler::handleNR31Write(const uint8_t &value) {
@@ -369,7 +375,8 @@ void AudioHandler::handleNR42Write(const uint8_t &value) {
 	const uint8_t initialEnvelopeVolume = ((value & 0xF0) >> 4); // bits 4-7
 
 	channel4.envelopeSweepNumber = envelopeSweepNumber;
-	channel4.envelopeFunction = (envelopeDirection == 0u ? 1 : -1);
+	// NR42 bit 3: 1 increases the envelope, 0 decreases it.
+	channel4.envelopeFunction = (envelopeDirection != 0u ? 1 : -1);
 	channel4.envelopeInitialVolume = initialEnvelopeVolume;
 }
 
@@ -394,18 +401,14 @@ void AudioHandler::handleNR44Write(const uint8_t &value) {
 }
 
 void AudioHandler::handleNR50Write(const uint8_t &value) {
-	// unexpected that this will be used
-//	const uint8_t s1OutputLevel = value & 0x07; // bits 0-2
-//	const uint8_t vInToS1 = value & 0x08; // bit 3
-//
-//	const uint8_t s2OutputLevel = value & 0x70; // bits 4-6
-//	const uint8_t vInToS02 = value & 0x80; // bit 7
-
-	// TODO: Impl
+	// NR50: SO1/right volume in bits 0-2, SO2/left volume in bits 4-6.
+	rightMasterVolume_ = value & 0x07;
+	leftMasterVolume_ = (value >> 4) & 0x07;
 }
 
 void AudioHandler::handleNR51Write(const uint8_t &value) {
-	// TODO: Impl
+	// NR51 routes channels 1-4 to right (bits 0-3) and left (bits 4-7).
+	channelRouting_ = value;
 }
 
 void AudioHandler::handleNR52Write(const uint8_t &value) {

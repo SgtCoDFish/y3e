@@ -396,6 +396,10 @@ void Emulator::loadROM(std::unique_ptr<ROM> &&newRom) {
 //	stack = std::make_unique<StackHandler>(this);
 
 	memory.resetGB();
+	// APU register state and queued host samples belong to the previous ROM.
+	if (audio) {
+		audio->reset();
+	}
 }
 
 void Emulator::loadROM(const std::string &fileName) {
